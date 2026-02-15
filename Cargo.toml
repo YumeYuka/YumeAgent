@@ -2,6 +2,23 @@
 name = "YumeAgent"
 version = "0.1.0"
 edition = "2024"
+rust-version = "1.92.0"
+description = "A custom model implementation written in Rust for JetBrains AI, built on top of Copilot CLI and exposing a custom OpenAI-compatible endpoint. "
+license = "BSD-3-Clause"
+
+[[bin]]
+name = "YumeAgent"
+path = "src/main.rs"
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+panic = "abort"
+codegen-units = 1
+strip = true
+debug = false
+incremental = false
+overflow-checks = false
 
 [dependencies]
 log = "0.4.29"

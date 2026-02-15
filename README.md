@@ -29,6 +29,49 @@ Then select the corresponding model from the model dropdown menu.
 * Code completion
 * Code context window support
 
+
+## Build
+
+### Requirements
+
+* Rust (stable toolchain)
+* Cargo
+
+Install Rust from:
+
+[https://rustup.rs](https://rustup.rs)
+
+Verify installation:
+
+```bash
+rustc --version
+cargo --version
+```
+
+---
+
+### Build for Current Platform
+
+Release build (recommended):
+
+```bash
+cargo build --release
+```
+
+Binary output:
+
+```
+target/release/YumeAgent
+```
+
+On Windows:
+
+```
+target/release/YumeAgent.exe
+```
+
+---
+
 ## Credits
 
 * [https://github.com/github/copilot-sdk](https://github.com/github/copilot-sdk)
