@@ -23,6 +23,9 @@ use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::{mpsc, Mutex};
 
+const STREAM_EVENT_TIMEOUT: Duration = Duration::from_secs(60);
+const LOG_PREVIEW_MAX_CHARS: usize = 240;
+
 #[derive(Clone, Debug)]
 pub struct ApiConfig {
     pub client_options: ClientOptions,
@@ -80,20 +83,18 @@ impl Api {
     ) -> copilot_sdk::Result<String> {
         let prompt = prompt.into();
         self.ensure_started().await?;
-        let mut config = self.default_session_config.clone();
-        config.session_id = None;
-        config.model = model.clone();
+        let config = self.session_config_for(model.clone());
 
         debug!(
             "chat.send stream=false model={} prompt={}",
             model.as_deref().unwrap_or("default"),
-            prompt
+            preview(&prompt)
         );
 
         let session = self.client.create_session(config).await?;
         let result = session.send_and_collect(prompt, None).await;
         match &result {
-            Ok(content) => info!("chat.recv stream=false content={}", content),
+            Ok(content) => info!("chat.recv stream=false content={}", preview(content)),
             Err(copilot_sdk::CopilotError::Timeout(d)) => {
                 error!("chat.timeout stream=false timeout_secs={}", d.as_secs())
             }
@@ -110,14 +111,12 @@ impl Api {
     ) -> copilot_sdk::Result<mpsc::Receiver<StreamItem>> {
         let prompt = prompt.into();
         self.ensure_started().await?;
-        let mut config = self.default_session_config.clone();
-        config.session_id = None;
-        config.model = model.clone();
+        let config = self.session_config_for(model.clone());
 
         debug!(
             "chat.send stream=true model={} prompt={}",
             model.as_deref().unwrap_or("default"),
-            prompt
+            preview(&prompt)
         );
 
         let session = self.client.create_session(config).await?;
@@ -131,10 +130,18 @@ impl Api {
             let mut full_text = String::new();
 
             loop {
-                match tokio::time::timeout(Duration::from_secs(60), subscription.recv()).await {
+                match tokio::time::timeout(STREAM_EVENT_TIMEOUT, subscription.recv()).await {
                     Err(_) => {
-                        error!("chat.timeout stream=true timeout_secs=60");
-                        let _ = tx.send(Err("model timeout after 60s".to_string())).await;
+                        error!(
+                            "chat.timeout stream=true timeout_secs={}",
+                            STREAM_EVENT_TIMEOUT.as_secs()
+                        );
+                        let _ = tx
+                            .send(Err(format!(
+                                "model timeout after {}s",
+                                STREAM_EVENT_TIMEOUT.as_secs()
+                            )))
+                            .await;
                         break;
                     }
                     Ok(recv_result) => match recv_result {
@@ -146,7 +153,7 @@ impl Api {
                             }
                             emitted_non_empty_delta = true;
                             full_text.push_str(&delta_text);
-                            debug!("chat.recv.delta content={}", delta_text);
+                            debug!("chat.recv.delta content={}", preview(&delta_text));
                             if tx.send(Ok(StreamEvent::Delta(delta_text))).await.is_err() {
                                 break;
                             }
@@ -160,7 +167,7 @@ impl Api {
                                         false
                                     } else {
                                     full_text.push_str(&fallback);
-                                    debug!("chat.recv.delta content={}", fallback);
+                                    debug!("chat.recv.delta content={}", preview(&fallback));
                                     tx.send(Ok(StreamEvent::Delta(fallback))).await.is_err()
                                     }
                                 }
@@ -187,7 +194,7 @@ impl Api {
                                         None
                                     }) {
                                         full_text.push_str(&recovered);
-                                        debug!("chat.recv.recover content={}", recovered);
+                                        debug!("chat.recv.recover content={}", preview(&recovered));
                                         let _ = tx.send(Ok(StreamEvent::Delta(recovered))).await;
                                     }
                                 }
@@ -195,7 +202,7 @@ impl Api {
                             if full_text.is_empty() {
                                 warn!("chat.recv stream=true empty assistant content");
                             }
-                            info!("chat.recv stream=true content={}", full_text);
+                            info!("chat.recv stream=true content={}", preview(&full_text));
                             let _ = tx.send(Ok(StreamEvent::Done)).await;
                             break;
                         }
@@ -228,4 +235,23 @@ impl Api {
         }
         Ok(())
     }
+
+    fn session_config_for(&self, model: Option<String>) -> SessionConfig {
+        let mut config = self.default_session_config.clone();
+        config.session_id = None;
+        config.model = model;
+        config
+    }
+}
+
+fn preview(input: &str) -> String {
+    let mut out = String::new();
+    for (i, ch) in input.chars().enumerate() {
+        if i >= LOG_PREVIEW_MAX_CHARS {
+            out.push_str("...");
+            break;
+        }
+        out.push(ch);
+    }
+    out
 }

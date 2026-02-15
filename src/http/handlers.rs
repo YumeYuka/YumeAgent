@@ -1,4 +1,4 @@
-use crate::api::{Api, StreamEvent};
+use crate::api::StreamEvent;
 use crate::http::error::ApiHttpError;
 use crate::http::types::{
     AssistantMessage, ChatChoice, ChatCompletionChunk, ChatCompletionRequest, ChatCompletionResponse,
@@ -56,7 +56,7 @@ pub async fn v1_chat_completions(
 
     let prompt = build_prompt(&req.messages)?;
     let stream = req.stream.unwrap_or(false);
-    let selected_model = select_model(state.api.as_ref(), req.model.clone()).await?;
+    let selected_model = normalize_model(req.model);
     let model_name = selected_model
         .clone()
         .unwrap_or_else(|| "default".to_string());
@@ -193,18 +193,15 @@ fn build_sse_stream(
         .into_response()
 }
 
-async fn select_model(api: &Api, requested_model: Option<String>) -> Result<Option<String>, ApiHttpError> {
-    if requested_model.is_some() {
-        // Custom model is passed through as-is.
-        return Ok(requested_model);
-    }
-
-    let models = api
-        .list_models()
-        .await
-        .map_err(|e| ApiHttpError::internal(e.to_string()))?;
-
-    Ok(models.into_iter().next().map(|m| m.id))
+fn normalize_model(requested_model: Option<String>) -> Option<String> {
+    requested_model.and_then(|m| {
+        let trimmed = m.trim();
+        if trimmed.is_empty() {
+            None
+        } else {
+            Some(trimmed.to_string())
+        }
+    })
 }
 
 fn build_prompt(messages: &[crate::http::types::ChatMessage]) -> Result<String, ApiHttpError> {
